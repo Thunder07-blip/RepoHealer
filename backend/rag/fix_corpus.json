@@ -1,0 +1,23 @@
+[
+  {
+    "error_type": "LINTING",
+    "error_msg": "F401 'os' imported but unused",
+    "bad_code": "import os\n",
+    "fix_code": "",
+    "explanation": "Remove unused import os"
+  },
+  {
+    "error_type": "SYNTAX",
+    "error_msg": "SyntaxError: expected ':'",
+    "bad_code": "def calculate(x, y)\n    return x + y",
+    "fix_code": "def calculate(x, y):\n    return x + y",
+    "explanation": "Added missing colon after function definition"
+  },
+  {
+    "error_type": "INDENTATION",
+    "error_msg": "IndentationError: unexpected indent",
+    "bad_code": "def foo():\n  print('hello')\n    print('world')",
+    "fix_code": "def foo():\n  print('hello')\n  print('world')",
+    "explanation": "Fixed indentation level"
+  }
+]

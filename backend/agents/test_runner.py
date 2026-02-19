@@ -1,0 +1,79 @@
+from typing import Dict, Any, List
+import docker
+import os
+import re
+
+def parse_pytest_output(output: str) -> List[Dict]:
+    failures = []
+    # Regex patterns
+    file_line_pattern = re.compile(r"([\w/\.]+\.py):(\d+)")
+    test_name_pattern = re.compile(r"FAILED ([\w/\.]+::[\w]+)")
+    
+    current_failure = None
+    lines = output.splitlines()
+    
+    for i, line in enumerate(lines):
+        if "FAILED" in line and "::" in line:
+            match = test_name_pattern.search(line)
+            if match:
+                if current_failure:
+                    failures.append(current_failure)
+                current_failure = {
+                    "test_name": match.group(1),
+                    "raw_log": line + "\n",
+                    "error_msg": ""
+                }
+        
+        if current_failure:
+            current_failure["raw_log"] += line + "\n"
+            if line.strip().startswith("E "):
+                current_failure["error_msg"] = line.strip()[2:]
+            
+            # Try to find file and line from traceback
+            fl_match = file_line_pattern.search(line)
+            if fl_match and "file" not in current_failure:
+                current_failure["file"] = fl_match.group(1)
+                current_failure["line"] = int(fl_match.group(2))
+
+    if current_failure:
+        failures.append(current_failure)
+    
+    return failures
+
+def test_runner_node(state: Dict[str, Any]):
+    print("--- TEST RUNNER ---")
+    workspace_path = state.get("workspace_path")
+    if not workspace_path or not os.path.exists(workspace_path):
+        return {"status": "failed", "error": "Workspace not found"}
+    
+    client = docker.from_env()
+    
+    # Ensure image exists (build if not, but assuming pre-built for speed in agent)
+    # Ideally checking or building here. For safety, let's assume it's built or pullable.
+    # docker build -t ci-sandbox ./backend/sandbox/
+    
+    try:
+        container = client.containers.run(
+            "ci-sandbox",
+            command="bash -c 'pip install -r requirements.txt -q && pytest -q --maxfail=20 --tb=short 2>&1'",
+            volumes={workspace_path: {'bind': '/workspace', 'mode': 'rw'}},
+            working_dir="/workspace",
+            detach=True,
+            network_mode="none",
+            mem_limit="512m"
+        )
+        
+        exit_code = container.wait(timeout=180)
+        logs = container.logs().decode("utf-8")
+        container.remove()
+        
+        failures = parse_pytest_output(logs)
+        
+        return {
+            "failures": failures,
+            "status": "running_tests"
+        }
+
+    except Exception as e:
+        print(f"Docker error: {e}")
+        return {"status": "failed", "error": str(e)}
