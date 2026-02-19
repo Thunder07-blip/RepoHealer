@@ -13,7 +13,9 @@ def git_agent_node(state: Dict[str, Any]):
     leader_name = state.get("leader_name")
     fixes = state.get("fixes")
     
+    print(f"DEBUG GIT: workspace={workspace_path}, fixes count={len(fixes) if fixes else 0}")
     if not fixes:
+        print("DEBUG GIT: No fixes to commit, skipping.")
         return {"status": "skipped_no_fixes"}
     
     repo = Repo(workspace_path)

@@ -13,16 +13,42 @@ def parse_pytest_output(output: str) -> List[Dict]:
     lines = output.splitlines()
     
     for i, line in enumerate(lines):
+        # Handle "FAILED test_name"
         if "FAILED" in line and "::" in line:
             match = test_name_pattern.search(line)
             if match:
                 if current_failure:
+                    # Fallback for previous item
+                    if "file" not in current_failure:
+                         parts = current_failure["test_name"].split("::")
+                         if len(parts) > 0 and parts[0].endswith(".py"):
+                             current_failure["file"] = parts[0]
+                             current_failure["line"] = 1
                     failures.append(current_failure)
                 current_failure = {
                     "test_name": match.group(1),
                     "raw_log": line + "\n",
                     "error_msg": ""
                 }
+        
+        # Handle "ERROR collecting file.py" (e.g. ImportError)
+        elif "ERROR collecting" in line:
+             match = re.search(r"ERROR collecting (.+)", line)
+             if match:
+                 if current_failure:
+                    if "file" not in current_failure:
+                         parts = current_failure["test_name"].split("::")
+                         if len(parts) > 0 and parts[0].endswith(".py"):
+                             current_failure["file"] = parts[0]
+                             current_failure["line"] = 1
+                    failures.append(current_failure)
+                 current_failure = {
+                    "test_name": "Collection Error",
+                    "raw_log": line + "\n",
+                    "error_msg": "Test Collection Failed",
+                    "file": match.group(1),
+                    "line": 1
+                 }
         
         if current_failure:
             current_failure["raw_log"] += line + "\n"
@@ -36,8 +62,33 @@ def parse_pytest_output(output: str) -> List[Dict]:
                 current_failure["line"] = int(fl_match.group(2))
 
     if current_failure:
+        if "file" not in current_failure:
+             parts = current_failure["test_name"].split("::")
+             if len(parts) > 0 and parts[0].endswith(".py"):
+                 current_failure["file"] = parts[0]
+                 current_failure["line"] = 1
         failures.append(current_failure)
     
+    # Fallback if no specific failures found but output indicates error
+    if not failures and ("FAILED" in output or "ERROR" in output):
+         failures.append({
+             "test_name": "Generic Failure",
+             "file": "tests/test_main.py",
+             "line": 1,
+             "raw_log": output[-3000:], 
+             "error_msg": "Generic error detected (parsing failed)"
+         })
+
+    # Check for 0 tests collected (e.g. empty dir or bad filenames)
+    if not failures and ("collected 0 items" in output or "no tests ran" in output):
+         failures.append({
+             "test_name": "Setup Error",
+             "file": "tests/test_main.py",
+             "line": 1,
+             "raw_log": output[-1000:],
+             "error_msg": "Pytest found 0 tests. Check filenames (test_*.py) or Docker volume mount."
+         })
+         
     return failures
 
 def test_runner_node(state: Dict[str, Any]):
@@ -55,7 +106,7 @@ def test_runner_node(state: Dict[str, Any]):
     try:
         container = client.containers.run(
             "ci-sandbox",
-            command="bash -c 'pip install -r requirements.txt -q && pytest -q --maxfail=20 --tb=short 2>&1'",
+            command="bash -c 'if [ -f requirements.txt ]; then pip install -r requirements.txt -q; fi && pytest -q --maxfail=20 --tb=short . 2>&1'",
             volumes={workspace_path: {'bind': '/workspace', 'mode': 'rw'}},
             working_dir="/workspace",
             detach=True,
@@ -67,6 +118,7 @@ def test_runner_node(state: Dict[str, Any]):
         logs = container.logs().decode("utf-8")
         container.remove()
         
+        print(f"DEBUG: Docker Logs:\n{logs}")
         failures = parse_pytest_output(logs)
         
         return {

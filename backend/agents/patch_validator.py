@@ -1,10 +1,8 @@
 from typing import Dict, Any
 import shutil
 import os
-import subprocess
-
-def is_test_file(path: str) -> bool:
-    return "test_" in path or "_test" in path or "/tests/" in path or path.startswith("tests/")
+import ast
+import difflib
 
 def patch_validator_node(state: Dict[str, Any]):
     print("--- PATCH VALIDATOR ---")
@@ -16,27 +14,53 @@ def patch_validator_node(state: Dict[str, Any]):
     for fix in fixes:
         file_path = os.path.join(workspace_path, fix.get("file"))
         if not os.path.exists(file_path):
-             continue
-             
+            print(f"DEBUG VALIDATOR: File not found: {file_path}")
+            continue
+            
         # Create backup
         shutil.copy(file_path, file_path + ".bak")
         
         try:
-            # Apply fix (assuming fix has new_content or logic to apply)
-            # For now, just a placeholder. Real logic needs to parse patch.
-            pass
+            # Apply fix
+            with open(file_path, 'r') as f:
+                lines = f.readlines()
             
-            # Run flake8
-            result = subprocess.run(["flake8", file_path], capture_output=True, text=True)
-            if result.returncode != 0:
-                print(f"Flake8 failed: {result.stdout}")
-                shutil.move(file_path + ".bak", file_path) # Restore
+            original_lines = list(lines) # Copy for diff
+            
+            start = fix.get("start", 1) - 1
+            end = fix.get("end", 1)
+            new_lines = [l + "\n" if not l.endswith("\n") else l for l in fix.get("new_lines", [])]
+            
+            # Replace lines
+            lines[start:end] = new_lines
+            
+            with open(file_path, 'w') as f:
+                f.writelines(lines)
+            
+            # Use Python's built-in AST parser for syntax check (no flake8 style rejections)
+            with open(file_path, 'r') as f:
+                source = f.read()
+            
+            try:
+                ast.parse(source)
+                print(f"DEBUG VALIDATOR: Syntax OK for {file_path}")
+            except SyntaxError as se:
+                print(f"Syntax error in patch: {se}")
+                shutil.move(file_path + ".bak", file_path)  # Restore
                 continue
-                
-            # Run targeted test
-            # subprocess.run(["pytest", ...])
+            
+            # Compute diff for frontend
+            original_lines_str = [l if l.endswith('\n') else l + '\n' for l in original_lines]
+            new_lines_str = [l if l.endswith('\n') else l + '\n' for l in lines]
+            diff = "".join(difflib.unified_diff(original_lines_str, new_lines_str, fromfile=fix.get("file"), tofile=fix.get("file")))
+            
+            fix["status"] = "Fixed"
+            fix["diff"] = diff
+            if not fix.get("fix_string"):
+                 fix["fix_string"] = f"Applied fix to lines {start+1}-{end}"
             
             validated_fixes.append(fix)
+            print(f"DEBUG VALIDATOR: Fix accepted for {fix.get('file')}")
             
         except Exception as e:
             print(f"Validation error: {e}")
