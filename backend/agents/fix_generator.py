@@ -5,7 +5,9 @@ import json
 from openai import OpenAI
 from backend.rag.index import query_index
 
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+api_key = os.getenv("OPENAI_API_KEY")
+base_url = "https://openrouter.ai/api/v1" if api_key and api_key.startswith("sk-or-v1-") else None
+client = OpenAI(api_key=api_key, base_url=base_url)
 
 def fix_generator_node(state: Dict[str, Any]):
     print("--- FIX GENERATOR ---")
@@ -16,13 +18,16 @@ def fix_generator_node(state: Dict[str, Any]):
     fixes = state.get("fixes", [])
     
     for f in failures:
+        print(f"DEBUG: Processing failure: {f}")
         bug_type = f.get("bug_type")
         file_path = f.get("file")
         if not file_path:
+            print("DEBUG: No file path in failure")
             continue
             
         full_path = os.path.join(workspace_path, file_path)
         if not os.path.exists(full_path):
+            print(f"DEBUG: File not found: {full_path}")
             continue
             
         # Deterministic fixes (Part A)
@@ -43,26 +48,40 @@ def fix_generator_node(state: Dict[str, Any]):
         # query_index needs index path and corpus path
         # Assuming index is built at startup or exists
         
-        # 2. Prepare prompt
+        # 2. Prepare prompt - read the failing test file and try to find the source file
         with open(full_path, 'r') as source_file:
-            lines = source_file.readlines()
-            
-        start_line = max(0, f.get("line", 1) - 10)
-        end_line = min(len(lines), f.get("line", 1) + 10)
-        code_slice = "".join(lines[start_line:end_line])
+            test_code = source_file.read()
         
-        prompt = f"""Fix this Python error with a minimal patch. Return ONLY valid JSON.
-Error type: {bug_type}
-Error message: {error_msg}
-Code:
-{code_slice}
+        # Try to find source file - look for main.py or src/main.py
+        src_code = ""
+        src_file_path = ""
+        for candidate in ["main.py", "src/main.py", "app.py", "src/app.py"]:
+            candidate_full = os.path.join(workspace_path, candidate)
+            if os.path.exists(candidate_full):
+                with open(candidate_full, 'r') as sf:
+                    src_code = sf.read()
+                src_file_path = candidate
+                break
+        
+        prompt = f"""You are a Python debugging assistant. Tests are failing. The bug is likely in the SOURCE FILE, not the test file.
+Failing test file ({file_path}):
+{test_code}
 
-Return JSON: {{"patches":[{{"file":"{file_path}","start":{start_line+1},"end":{end_line},"new_lines":["line1"]}}],"confidence":0.0-1.0}}
-"""
+Source file ({src_file_path if src_file_path else 'not found'}):
+{src_code if src_code else 'not found'}
+
+Error type: {bug_type}
+Test failure: {f.get('raw_log', '')}
+
+Identify the bug (most likely in the source file) and return a minimal fix as JSON.
+Return ONLY valid JSON in this exact format:
+{{"patches":[{{"file":"<relative file path>","start":<start line number>,"end":<end line number>,"new_lines":["<line1>","<line2>"]}}],"confidence":<0.0-1.0>}}
+
+Fix the SOURCE file if the logic is wrong there. Only fix the test file if the test itself is wrong."""
         
         try:
             response = client.chat.completions.create(
-                model="gpt-4o",
+                model="gpt-4o-mini",
                 messages=[{"role": "system", "content": "You are a code-fixing assistant. Return ONLY JSON."},
                           {"role": "user", "content": prompt}]
             )
@@ -73,9 +92,12 @@ Return JSON: {{"patches":[{{"file":"{file_path}","start":{start_line+1},"end":{e
             elif content.startswith("```"):
                 content = content[3:-3]
                 
+            print(f"DEBUG: LLM Response: {content}")
             data = json.loads(content)
             if data.get("confidence", 0) >= 0.7:
                 fixes.append(data["patches"][0])
+            else:
+                print(f"DEBUG: Low confidence: {data.get('confidence')}")
                 
         except Exception as e:
             print(f"LLM generation failed: {e}")
