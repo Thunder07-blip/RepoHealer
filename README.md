@@ -17,19 +17,19 @@ It takes a GitHub repository URL, creates a sandboxed environment, runs tests, i
 ```mermaid
 graph TD
     subgraph User Interface
-        A[React Dashboard] -->|Job Request| B[API Gateway (FastAPI)]
+        A["React Dashboard"] -->|Job Request| B["API Gateway (FastAPI)"]
         B -->|Status Poll| A
     end
 
     subgraph Backend Orchestrator
-        B -->|Trigger| C{LangGraph Engine}
-        C --> D[Repo Analyzer]
-        D --> E[Test Runner]
-        E --> F[Failure Classifier]
-        F --> G[Fix Generator (LLM + RAG)]
-        G --> H[Patch Validator]
-        H --> I[Git Agent]
-        I --> J[CI Monitor]
+        B -->|Trigger| C{"LangGraph Engine"}
+        C --> D["Repo Analyzer"]
+        D --> E["Test Runner"]
+        E --> F["Failure Classifier"]
+        F --> G["Fix Generator (LLM + RAG)"]
+        G --> H["Patch Validator"]
+        H --> I["Git Agent"]
+        I --> J["CI Monitor"]
         
         E -.->|Logs| F
         F -.->|Error Type| G
@@ -38,12 +38,12 @@ graph TD
     end
 
     subgraph Infrastructure
-        E -->|Executes inside| K[Docker Sandbox]
+        E -->|Executes inside| K["Docker Sandbox"]
         H -->|Validates inside| K
-        G -->|Queries| L[(FAISS Vector DB)]
+        G -->|Queries| L[("FAISS Vector DB")]
     end
     
-    I -->|Push Branch| M((GitHub Repo))
+    I -->|Push Branch| M(("GitHub Repo"))
 ```
 
 The system follows a **Event-Driven Multi-Agent Architecture**:
