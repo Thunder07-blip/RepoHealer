@@ -14,10 +14,39 @@ It takes a GitHub repository URL, creates a sandboxed environment, runs tests, i
 
 ## 🏗️ Architecture
 
-![Architecture Diagram](./architecture_diagram.png)
-*(Note: Please ensure the image `architecture_diagram.png` is placed in the root directory or update this path)*
+```mermaid
+graph TD
+    subgraph User Interface
+        A[React Dashboard] -->|Job Request| B[API Gateway (FastAPI)]
+        B -->|Status Poll| A
+    end
 
- The system follows a **Event-Driven Multi-Agent Architecture**:
+    subgraph Backend Orchestrator
+        B -->|Trigger| C{LangGraph Engine}
+        C --> D[Repo Analyzer]
+        D --> E[Test Runner]
+        E --> F[Failure Classifier]
+        F --> G[Fix Generator (LLM + RAG)]
+        G --> H[Patch Validator]
+        H --> I[Git Agent]
+        I --> J[CI Monitor]
+        
+        E -.->|Logs| F
+        F -.->|Error Type| G
+        G -.->|Fix JSON| H
+        H -.->|Commit| I
+    end
+
+    subgraph Infrastructure
+        E -->|Executes inside| K[Docker Sandbox]
+        H -->|Validates inside| K
+        G -->|Queries| L[(FAISS Vector DB)]
+    end
+    
+    I -->|Push Branch| M((GitHub Repo))
+```
+
+The system follows a **Event-Driven Multi-Agent Architecture**:
 
 1.  **Frontend (React + Vite)**: A responsive dashboard for job submission and real-time visualization of the agent's "thinking process" and execution steps.
 2.  **API Gateway (FastAPI)**: Handles job requests, manages background tasks, and provides real-time status updates via a robust polling mechanism.
