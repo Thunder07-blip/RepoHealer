@@ -1,18 +1,42 @@
+# =========================
 # Python
+# =========================
 __pycache__/
 *.py[cod]
 *$py.class
 venv/
 .env
 workspace/
+.pytest_cache/
 
-# Node
+# =========================
+# Node / Frontend
+# =========================
 node_modules/
 dist/
+build/
 .DS_Store
 
+# =========================
 # Logs
+# =========================
 *.log
 
-# Pytest
-.pytest_cache/
+# =========================
+# OS / IDE
+# =========================
+.vscode/
+.idea/
+Thumbs.db
+
+# =========================
+# Runtime / Generated Files
+# =========================
+results.json
+*.sqlite3
+*.db
+
+# =========================
+# Docker (optional build artifacts)
+# =========================
+*.tar

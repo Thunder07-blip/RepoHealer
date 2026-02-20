@@ -18,8 +18,8 @@ const InputForm = () => {
         if (!repoUrl || !teamName || !leaderName) return;
 
         setLoading(true);
-        // Using environment variable directly in the request
-        const backendUrl = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
+        // Using relative path for Nginx/Vite proxy
+        const backendUrl = import.meta.env.VITE_BACKEND_URL || '';
         try {
             const response = await axios.post(`${backendUrl}/api/run`, {
                 repo_url: repoUrl,

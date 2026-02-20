@@ -5,12 +5,20 @@ import json
 from openai import OpenAI
 from backend.rag.index import query_index
 
-api_key = os.getenv("OPENAI_API_KEY")
-base_url = "https://openrouter.ai/api/v1" if api_key and api_key.startswith("sk-or-v1-") else None
-client = OpenAI(api_key=api_key, base_url=base_url)
+def get_client():
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        print("WARNING: OPENAI_API_KEY not found in environment.")
+        return None
+    base_url = "https://openrouter.ai/api/v1" if api_key.startswith("sk-or-v1-") else None
+    return OpenAI(api_key=api_key, base_url=base_url)
 
 def fix_generator_node(state: Dict[str, Any]):
     print("--- FIX GENERATOR ---")
+    client = get_client()
+    if not client:
+        return {"status": "failed", "error": "OPENAI_API_KEY missing"}
+        
     failures = state.get("failures", [])
     workspace_path = state.get("workspace_path")
     iteration = state.get("iteration", 0)

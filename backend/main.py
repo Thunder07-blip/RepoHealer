@@ -7,8 +7,13 @@ from pydantic import BaseModel
 import os
 from dotenv import load_dotenv
 
-# Load environment variables
+# Load environment variables FIRST
 load_dotenv()
+
+from backend.shared_state import jobs
+from backend.orchestrator import app as workflow_app
+from datetime import datetime
+import json
 
 app = FastAPI(title="AI CI Fix Agent")
 
@@ -21,9 +26,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory store
-jobs: Dict[str, Dict] = {}
-
 class JobRequest(BaseModel):
     repo_url: str
     team_name: str
@@ -35,13 +37,27 @@ class JobStatus(BaseModel):
     current_agent: Optional[str] = None
     progress_pct: int = 0
     partial_fixes: List[Dict] = []
-
-from backend.orchestrator import app as workflow_app
-from datetime import datetime
+    error: Optional[str] = None
 
 def run_agent_workflow(job_id: str, repo_url: str, team_name: str, leader_name: str):
     print(f"Starting workflow for job {job_id}")
-    
+
+    # Callback to update status from within the agent workflow
+    def update_status(agent_name: str):
+        print(f"[{job_id}] Status update: {agent_name}")
+        if job_id in jobs:
+            jobs[job_id]["current_agent"] = agent_name
+            # Update progress
+            steps = ["Repo Analyzer", "Test Runner", "Failure Classifier", 
+                     "Fix Generator", "Patch Validator", "Git Agent", "CI Monitor"]
+            try:
+                if agent_name in steps:
+                    idx = steps.index(agent_name)
+                    pct = int(((idx + 1) / len(steps)) * 90)
+                    jobs[job_id]["progress_pct"] = max(jobs[job_id].get("progress_pct", 0), pct)
+            except:
+                pass
+
     initial_state = {
         "job_id": job_id,
         "repo_url": repo_url,
@@ -55,14 +71,50 @@ def run_agent_workflow(job_id: str, repo_url: str, team_name: str, leader_name: 
         "status": "started",
         "final_ci_status": "PENDING",
         "start_time": datetime.now().isoformat(),
-        "end_time": ""
+        "end_time": "",
+        "update_status": update_status 
     }
     
     try:
         final_state = workflow_app.invoke(initial_state)
+        
+        # Calculate Score
+        start = datetime.fromisoformat(final_state["start_time"])
+        end_time_str = final_state.get("end_time") or datetime.now().isoformat()
+        end = datetime.fromisoformat(end_time_str)
+        duration = (end - start).total_seconds()
+        
+        commits = len(final_state.get("fixes", []))
+        base_score = 100
+        time_bonus = 10 if duration < 300 else 0
+        penalty = max(0, (commits - 20) * 2)
+        
+        # Final Score logic
+        final_score = base_score + time_bonus - penalty
+        if final_state.get("final_ci_status") == "FAILED":
+             final_score = 0 
+        
+        final_state["score_data"] = {
+            "score": final_score,
+            "time_seconds": int(duration),
+            "commits": commits,
+            "base_score": base_score,
+            "bonus": time_bonus,
+            "penalty": penalty
+        }
+
+        # Remove non-serializable objects
+        if "update_status" in final_state:
+            del final_state["update_status"]
+
         jobs[job_id]["status"] = "completed"
         jobs[job_id]["results"] = final_state
         jobs[job_id]["progress_pct"] = 100
+        
+        # Mandatory Requirement: Generate results.json
+        with open("results.json", "w") as f:
+            json.dump(final_state, f, indent=4)
+            
     except Exception as e:
         print(f"Workflow failed: {e}")
         jobs[job_id]["status"] = "failed"
@@ -77,7 +129,7 @@ async def run_job(request: JobRequest, background_tasks: BackgroundTasks):
         "team_name": request.team_name,
         "leader_name": request.leader_name,
         "status": "started",
-        "current_agent": "RepoAnalyzer",
+        "current_agent": "Initializing",
         "progress_pct": 0,
         "partial_fixes": [],
         "results": None
@@ -95,7 +147,8 @@ async def get_status(job_id: str):
         status=job["status"],
         current_agent=job.get("current_agent"),
         progress_pct=job.get("progress_pct", 0),
-        partial_fixes=job.get("partial_fixes", [])
+        partial_fixes=job.get("partial_fixes", []),
+        error=job.get("error")
     )
 
 @app.get("/api/results/{job_id}")

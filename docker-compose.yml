@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: ci-agent-backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - GITHUB_TOKEN=${GITHUB_TOKEN}
+    volumes:
+      # Crucial: Allow backend to spawn sibling containers
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persist workspace across restarts
+      - workspace_data:/app/workspace
+
+  frontend:
+    build: ./frontend
+    container_name: ci-agent-frontend
+    restart: always
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  workspace_data:

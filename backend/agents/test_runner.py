@@ -2,6 +2,7 @@ from typing import Dict, Any, List
 import docker
 import os
 import re
+from datetime import datetime
 
 def parse_pytest_output(output: str) -> List[Dict]:
     failures = []
@@ -123,7 +124,13 @@ def test_runner_node(state: Dict[str, Any]):
         
         return {
             "failures": failures,
-            "status": "running_tests"
+            "status": "running_tests",
+            "ci_timeline": state.get("ci_timeline", []) + [{
+                "iteration": state.get("iteration", 0) + 1,
+                "status": "FAILED" if failures else "PASSED",
+                "timestamp": datetime.now().isoformat(),
+                "details": f"{len(failures)} failures detected"
+            }]
         }
 
     except Exception as e:
