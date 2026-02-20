@@ -31,13 +31,33 @@ def git_agent_node(state: Dict[str, Any]):
         # Commit
         repo.index.commit("[AI-AGENT] Applied automated fixes")
         
-        # Push (Placeholder: requires auth setup)
-        # origin = repo.remote(name='origin')
-        # origin.push(branch_name)
+        # Push Logic with Token
+        import os
+        token = os.getenv("GITHUB_TOKEN")
+        
+        if token:
+            # Inject token into remote URL for authentication
+            origin_url = repo.remotes.origin.url
+            if origin_url.startswith("https://") and "@" not in origin_url:
+                auth_url = origin_url.replace("https://", f"https://{token}@")
+                repo.remotes.origin.set_url(auth_url)
+                print("DEBUG GIT: Injected GITHUB_TOKEN into remote URL")
+            
+            try:
+                print(f"DEBUG GIT: Pushing branch {branch_name}...")
+                repo.remotes.origin.push(branch_name, force=True)
+                print("DEBUG GIT: Push successful!")
+                status_msg = "pushed"
+            except Exception as push_err:
+                print(f"DEBUG GIT: Push failed: {push_err}")
+                status_msg = "pushed_failed_auth"
+        else:
+            print("DEBUG GIT: No GITHUB_TOKEN found, skipping push.")
+            status_msg = "skipped_no_token"
         
         return {
             "branch_name": branch_name,
-            "status": "pushed"
+            "status": status_msg
         }
     except Exception as e:
         print(f"Git error: {e}")
